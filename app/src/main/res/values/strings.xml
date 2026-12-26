@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ChatRizz</string>
+    <string name="accessibility_service_description">Reads on-screen chat messages only when you tap the floating ChatRizz button to generate AI reply suggestions via Groq.</string>
+    <string name="overlay_bubble_desc">Open ChatRizz reply suggestions</string>
+    <string name="overlay_refresh_desc">Regenerate replies</string>
+    <string name="overlay_close_desc">Close suggestion panel</string>
+</resources>

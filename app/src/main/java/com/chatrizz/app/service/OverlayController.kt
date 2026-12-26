@@ -43,6 +43,7 @@ class OverlayController(
     private var bubbleParams: WindowManager.LayoutParams? = null
 
     private var panelView: View? = null
+    private var panelOpenedAtMs: Long = 0L
     private var activeJob: Job? = null
     private var lastSnapshot: ChatSnapshot? = null
 
@@ -207,7 +208,9 @@ class OverlayController(
 
         val view = inflater.inflate(R.layout.overlay_panel, null)
         view.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE &&
+                System.currentTimeMillis() - panelOpenedAtMs > 350L
+            ) {
                 hidePanel()
                 true
             } else {
@@ -244,6 +247,7 @@ class OverlayController(
         try {
             windowManager.addView(view, params)
             panelView = view
+            panelOpenedAtMs = System.currentTimeMillis()
         } catch (_: Exception) {
             panelView = null
             return

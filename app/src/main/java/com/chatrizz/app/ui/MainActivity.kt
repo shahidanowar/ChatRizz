@@ -45,9 +45,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ChatRizzAccessibilityService.setMainActivityVisible(true)
         updateServiceStatusUi()
         // Sync selected theme in case user switched it from the floating overlay
         selectActiveThemeChip()
+    }
+
+    override fun onPause() {
+        ChatRizzAccessibilityService.setMainActivityVisible(false)
+        super.onPause()
     }
 
     override fun onDestroy() {

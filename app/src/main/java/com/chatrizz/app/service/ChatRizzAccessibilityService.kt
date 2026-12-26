@@ -15,7 +15,6 @@ class ChatRizzAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var prefs: PrefsManager
     private lateinit var overlayController: OverlayController
-    private var inOwnApp: Boolean = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -36,19 +35,9 @@ class ChatRizzAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
-
-        // Ignore transient system UI / keyboard events
-        if (pkg == "com.android.systemui" || pkg.contains("inputmethod", ignoreCase = true)) {
-            return
-        }
-
-        val nowInOwnApp = (pkg == packageName)
-        if (nowInOwnApp != inOwnApp) {
-            inOwnApp = nowInOwnApp
-            syncOverlayVisibility()
-        }
+        // Screen reading is strictly on-demand when the user taps the floating bubble.
+        // Own-app visibility is tracked directly via MainActivity onResume/onPause so
+        // our own overlay windows and toasts never trigger self-hiding.
     }
 
     override fun onInterrupt() {
@@ -68,7 +57,7 @@ class ChatRizzAccessibilityService : AccessibilityService() {
 
     fun syncOverlayVisibility() {
         if (!::overlayController.isInitialized) return
-        if (prefs.overlayEnabled && !inOwnApp) {
+        if (prefs.overlayEnabled && !isMainActivityForeground) {
             overlayController.showBubble()
         } else {
             overlayController.hidePanel()
@@ -80,7 +69,15 @@ class ChatRizzAccessibilityService : AccessibilityService() {
         @Volatile
         private var instanceRef: WeakReference<ChatRizzAccessibilityService>? = null
 
+        @Volatile
+        private var isMainActivityForeground: Boolean = false
+
         fun isRunning(): Boolean = instanceRef?.get() != null
+
+        fun setMainActivityVisible(visible: Boolean) {
+            isMainActivityForeground = visible
+            refreshOverlayVisibility()
+        }
 
         fun refreshOverlayVisibility() {
             instanceRef?.get()?.syncOverlayVisibility()

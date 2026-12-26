@@ -39,7 +39,7 @@ class GroqClient {
         val requestBody = JSONObject().apply {
             put("model", prefs.model)
             put("temperature", 0.85)
-            put("max_tokens", 320)
+            put("max_completion_tokens", 1024)
             put("response_format", JSONObject().put("type", "json_object"))
             put(
                 "messages",
@@ -74,17 +74,17 @@ class GroqClient {
         val requestBody = JSONObject().apply {
             put("model", model.ifBlank { PrefsManager.DEFAULT_MODEL })
             put("temperature", 0.2)
-            put("max_tokens", 20)
+            put("max_completion_tokens", 256)
             put(
                 "messages",
                 JSONArray().apply {
-                    put(JSONObject().put("role", "user").put("content", "Reply with OK"))
+                    put(JSONObject().put("role", "user").put("content", "Reply with the single word OK."))
                 }
             )
         }
 
         val startTime = System.currentTimeMillis()
-        when (val response = postChatCompletion(trimmedKey, requestBody)) {
+        when (val response = postChatCompletion(trimmedKey, requestBody, allowReasoningFallback = true)) {
             is RawResponse.Failure -> GroqResult.Error(response.message)
             is RawResponse.Success -> {
                 val elapsed = System.currentTimeMillis() - startTime
@@ -188,7 +188,11 @@ class GroqClient {
         data class Failure(val message: String) : RawResponse()
     }
 
-    private fun postChatCompletion(apiKey: String, payload: JSONObject): RawResponse {
+    private fun postChatCompletion(
+        apiKey: String,
+        payload: JSONObject,
+        allowReasoningFallback: Boolean = false
+    ): RawResponse {
         var connection: HttpURLConnection? = null
         return try {
             val url = URL(GROQ_ENDPOINT)
@@ -200,6 +204,7 @@ class GroqClient {
                 setRequestProperty("Authorization", "Bearer $apiKey")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "ChatRizz-Android/1.0")
             }
 
             OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
@@ -225,22 +230,48 @@ class GroqClient {
             }
 
             val json = JSONObject(body)
-            val content = json.optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content")
-                .orEmpty()
+            val choice = json.optJSONArray("choices")?.optJSONObject(0)
+            val message = choice?.optJSONObject("message")
+            val finishReason = choice?.optString("finish_reason").orEmpty()
 
-            if (content.isBlank()) {
-                RawResponse.Failure("Empty response from Groq.")
+            val rawContent = if (message != null && !message.isNull("content")) {
+                message.optString("content").orEmpty()
             } else {
-                RawResponse.Success(content)
+                ""
             }
+            val cleanedContent = stripThinkingTags(rawContent)
+
+            if (cleanedContent.isNotBlank()) {
+                return RawResponse.Success(cleanedContent)
+            }
+
+            // Reasoning models (e.g. gpt-oss / qwen3) may put tokens in `reasoning`
+            val reasoning = if (message != null && !message.isNull("reasoning")) {
+                message.optString("reasoning").orEmpty()
+            } else {
+                ""
+            }
+            if (allowReasoningFallback && reasoning.isNotBlank()) {
+                return RawResponse.Success("OK")
+            }
+
+            val hint = if (reasoning.isNotBlank() || finishReason == "length") {
+                "Model used all tokens on reasoning (finish=$finishReason). Try llama-3.3-70b-versatile or llama-3.1-8b-instant."
+            } else {
+                "Empty response from Groq (finish=${finishReason.ifBlank { "unknown" }})."
+            }
+            RawResponse.Failure(hint)
         } catch (e: Exception) {
             RawResponse.Failure("Network error: ${e.localizedMessage ?: e.javaClass.simpleName}")
         } finally {
             connection?.disconnect()
         }
+    }
+
+    private fun stripThinkingTags(text: String): String {
+        return text
+            .replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
+            .trim()
     }
 
     private fun extractErrorMessage(errorBody: String): String? {

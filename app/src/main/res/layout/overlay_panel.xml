@@ -83,6 +83,26 @@
             android:orientation="horizontal" />
     </HorizontalScrollView>
 
+    <!-- Collapsible Read Context Preview (toggled by tapping subtitle) -->
+    <ScrollView
+        android:id="@+id/contextPreviewScroll"
+        android:layout_width="match_parent"
+        android:layout_height="115dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_chip_unselected"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvContextPreview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:lineSpacingExtra="2dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
+    </ScrollView>
+
     <!-- Loading State -->
     <LinearLayout
         android:id="@+id/loadingContainer"

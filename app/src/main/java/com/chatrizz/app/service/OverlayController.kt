@@ -221,7 +221,16 @@ class OverlayController(
         val btnRefresh = view.findViewById<ImageButton>(R.id.btnRefresh)
         val btnClose = view.findViewById<ImageButton>(R.id.btnClose)
         val btnRetry = view.findViewById<TextView>(R.id.btnRetry)
+        val tvSubtitle = view.findViewById<TextView>(R.id.tvPanelSubtitle)
+        val contextPreviewScroll = view.findViewById<View>(R.id.contextPreviewScroll)
         val tvFooterHint = view.findViewById<TextView>(R.id.tvFooterHint)
+
+        tvSubtitle.setOnClickListener {
+            if (lastSnapshot != null) {
+                contextPreviewScroll.visibility =
+                    if (contextPreviewScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        }
 
         tvFooterHint.text = if (prefs.autoPasteEnabled) {
             "Tap reply to insert · Long-press to copy"
@@ -304,6 +313,8 @@ class OverlayController(
         activeJob?.cancel()
 
         val tvSubtitle = panel.findViewById<TextView>(R.id.tvPanelSubtitle)
+        val tvContextPreview = panel.findViewById<TextView>(R.id.tvContextPreview)
+        val contextPreviewScroll = panel.findViewById<View>(R.id.contextPreviewScroll)
         val loadingContainer = panel.findViewById<View>(R.id.loadingContainer)
         val errorContainer = panel.findViewById<View>(R.id.errorContainer)
         val tvErrorMessage = panel.findViewById<TextView>(R.id.tvErrorMessage)
@@ -311,6 +322,7 @@ class OverlayController(
 
         if (snapshot == null || snapshot.messages.isEmpty()) {
             tvSubtitle.text = "No chat detected"
+            contextPreviewScroll.visibility = View.GONE
             loadingContainer.visibility = View.GONE
             repliesContainer.removeAllViews()
             errorContainer.visibility = View.VISIBLE
@@ -318,8 +330,14 @@ class OverlayController(
             return
         }
 
+        tvContextPreview.text = formatContextPreview(snapshot)
+
         val headerDetail = buildString {
             append(snapshot.appName)
+            if (!snapshot.contactName.isNullOrBlank()) {
+                append(" · ")
+                append(snapshot.contactName.take(18))
+            }
             append(" · ")
             append(snapshot.messages.size)
             append(" msgs")
@@ -329,7 +347,7 @@ class OverlayController(
             prefs.globalTonePrompt.isNotBlank() -> "Tone + ${theme.shortLabel}"
             else -> theme.shortLabel
         }
-        tvSubtitle.text = "$headerDetail · $activeModeLabel"
+        tvSubtitle.text = "$headerDetail · $activeModeLabel (tap to inspect)"
 
         loadingContainer.visibility = View.VISIBLE
         errorContainer.visibility = View.GONE
@@ -348,7 +366,7 @@ class OverlayController(
                     if (panelView !== panel) return@launch
                     loadingContainer.visibility = View.GONE
                     errorContainer.visibility = View.GONE
-                    tvSubtitle.text = "$headerDetail · ${result.latencyMs}ms"
+                    tvSubtitle.text = "$headerDetail · ${result.latencyMs}ms · inspect"
                     renderReplies(repliesContainer, result.replies)
                 }
             }
@@ -382,6 +400,21 @@ class OverlayController(
 
             container.addView(card)
         }
+    }
+
+    private fun formatContextPreview(snapshot: ChatSnapshot): String {
+        val sb = StringBuilder()
+        if (!snapshot.contactName.isNullOrBlank()) {
+            sb.appendLine("Title: ${snapshot.contactName}${if (snapshot.isGroupChat) " (Group)" else ""}")
+        }
+        snapshot.messages.takeLast(8).forEach { msg ->
+            if (!msg.quotedText.isNullOrBlank()) {
+                sb.appendLine("${msg.sender} [↩ ${msg.quotedText.take(28)}]: ${msg.text}")
+            } else {
+                sb.appendLine("${msg.sender}: ${msg.text}")
+            }
+        }
+        return sb.toString().trim()
     }
 
     private fun copyToClipboard(text: String) {

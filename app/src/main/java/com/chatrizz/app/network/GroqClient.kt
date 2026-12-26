@@ -151,7 +151,11 @@ class GroqClient {
         }.joinToString("\n- ", prefix = "- ")
 
         return """
-            You are a personal texting assistant helping the user ("Me") reply to "Them" in a live chat.
+            You are a personal texting assistant writing the NEXT reply as "Me" in a live chat.
+            Understanding speaker labels:
+            - Lines starting with "Me:" are messages the user ALREADY sent.
+            - Lines starting with "Them:" or "Them (Name):" are messages sent by the other person(s).
+            - Never confuse "Me" and "Them", and focus primarily on replying naturally to the latest message(s) from "Them".
 
             $toneBlock
 
@@ -166,12 +170,17 @@ class GroqClient {
     private fun buildUserPrompt(snapshot: ChatSnapshot, count: Int): String {
         val sb = StringBuilder()
         sb.appendLine("App: ${snapshot.appName}")
+        sb.appendLine("Chat type: ${if (snapshot.isGroupChat) "Group chat" else "1-on-1 direct chat"}")
         if (!snapshot.contactName.isNullOrBlank()) {
-            sb.appendLine("Chat header: ${snapshot.contactName}")
+            sb.appendLine("Chat title (person/group Me is talking to): ${snapshot.contactName}")
         }
         sb.appendLine("Recent conversation (oldest to newest):")
         snapshot.messages.forEach { msg ->
-            sb.appendLine("${msg.sender}: ${msg.text}")
+            if (!msg.quotedText.isNullOrBlank()) {
+                sb.appendLine("${msg.sender} [replying to \"${msg.quotedText}\"]: ${msg.text}")
+            } else {
+                sb.appendLine("${msg.sender}: ${msg.text}")
+            }
         }
         if (!snapshot.currentDraft.isNullOrBlank()) {
             sb.appendLine()

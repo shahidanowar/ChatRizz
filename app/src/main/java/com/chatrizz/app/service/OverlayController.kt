@@ -26,13 +26,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.hypot
 
 class OverlayController(
     private val serviceContext: Context,
     private val prefs: PrefsManager,
     private val reader: ScreenChatReader,
     private val groqClient: GroqClient,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onBubbleDismissed: () -> Unit
 ) {
     private val windowManager =
         serviceContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -41,6 +43,8 @@ class OverlayController(
 
     private var bubbleView: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
+    private var dismissZoneView: View? = null
+    private var isHoveringDismiss: Boolean = false
 
     private var panelView: View? = null
     private var panelOpenedAtMs: Long = 0L
@@ -103,12 +107,17 @@ class OverlayController(
                     val dy = (event.rawY - downRawY).toInt()
                     if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         dragging = true
+                        showDismissZone()
                     }
                     if (dragging) {
                         val metrics = serviceContext.resources.displayMetrics
                         params.x = (initialX + dx).coerceIn(0, (metrics.widthPixels - bubbleSize).coerceAtLeast(0))
-                        params.y = (initialY + dy).coerceIn(dp(36), (metrics.heightPixels - bubbleSize - dp(36)).coerceAtLeast(dp(36)))
+                        params.y = (initialY + dy).coerceIn(dp(36), (metrics.heightPixels - bubbleSize - dp(24)).coerceAtLeast(dp(36)))
                         safeUpdateView(view, params)
+
+                        val bubbleCenterX = params.x + bubbleSize / 2f
+                        val bubbleCenterY = params.y + bubbleSize / 2f
+                        updateDismissHover(bubbleCenterX, bubbleCenterY, metrics.widthPixels, metrics.heightPixels)
                     }
                     true
                 }
@@ -116,17 +125,23 @@ class OverlayController(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
                     if (dragging) {
-                        // Snap to nearest horizontal screen edge
-                        val metrics = serviceContext.resources.displayMetrics
-                        val mid = metrics.widthPixels / 2
-                        params.x = if (params.x + bubbleSize / 2 < mid) {
-                            dp(8)
+                        val shouldDismiss = isHoveringDismiss && event.actionMasked == MotionEvent.ACTION_UP
+                        hideDismissZone()
+                        if (shouldDismiss) {
+                            dismissBubbleTemporarily()
                         } else {
-                            (metrics.widthPixels - bubbleSize - dp(8)).coerceAtLeast(0)
+                            // Snap to nearest horizontal screen edge
+                            val metrics = serviceContext.resources.displayMetrics
+                            val mid = metrics.widthPixels / 2
+                            params.x = if (params.x + bubbleSize / 2 < mid) {
+                                dp(8)
+                            } else {
+                                (metrics.widthPixels - bubbleSize - dp(8)).coerceAtLeast(0)
+                            }
+                            safeUpdateView(view, params)
+                            prefs.bubbleX = params.x
+                            prefs.bubbleY = params.y
                         }
-                        safeUpdateView(view, params)
-                        prefs.bubbleX = params.x
-                        prefs.bubbleY = params.y
                     } else if (event.actionMasked == MotionEvent.ACTION_UP) {
                         onBubbleTapped()
                     }
@@ -148,6 +163,7 @@ class OverlayController(
     }
 
     fun hideBubble() {
+        hideDismissZone()
         bubbleView?.let { view ->
             try {
                 windowManager.removeView(view)
@@ -156,6 +172,78 @@ class OverlayController(
         }
         bubbleView = null
         bubbleParams = null
+    }
+
+    private fun showDismissZone() {
+        if (dismissZoneView != null) return
+        val size = dp(58)
+        val params = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(48)
+        }
+
+        val view = inflater.inflate(R.layout.overlay_dismiss_zone, null)
+        view.alpha = 0f
+        view.scaleX = 0.7f
+        view.scaleY = 0.7f
+        try {
+            windowManager.addView(view, params)
+            dismissZoneView = view
+            isHoveringDismiss = false
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+        } catch (_: Exception) {
+            dismissZoneView = null
+        }
+    }
+
+    private fun updateDismissHover(
+        bubbleCenterX: Float,
+        bubbleCenterY: Float,
+        screenWidth: Int,
+        screenHeight: Int
+    ) {
+        val zone = dismissZoneView ?: return
+        val targetX = screenWidth / 2f
+        val targetY = screenHeight - dp(48 + 29).toFloat()
+        val dist = hypot((bubbleCenterX - targetX).toDouble(), (bubbleCenterY - targetY).toDouble())
+        val hovering = dist <= dp(78)
+        if (hovering != isHoveringDismiss) {
+            isHoveringDismiss = hovering
+            zone.setBackgroundResource(
+                if (hovering) R.drawable.bg_dismiss_zone_active else R.drawable.bg_dismiss_zone
+            )
+            val scale = if (hovering) 1.18f else 1f
+            zone.animate().scaleX(scale).scaleY(scale).setDuration(100).start()
+        }
+    }
+
+    private fun hideDismissZone() {
+        isHoveringDismiss = false
+        dismissZoneView?.let { view ->
+            try {
+                windowManager.removeView(view)
+            } catch (_: Exception) {
+            }
+        }
+        dismissZoneView = null
+    }
+
+    private fun dismissBubbleTemporarily() {
+        hidePanel()
+        hideBubble()
+        onBubbleDismissed()
+        Toast.makeText(
+            serviceContext,
+            "ChatRizz hidden · Open ChatRizz app to bring it back",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     fun hidePanel() {
@@ -224,6 +312,11 @@ class OverlayController(
         val tvSubtitle = view.findViewById<TextView>(R.id.tvPanelSubtitle)
         val contextPreviewScroll = view.findViewById<View>(R.id.contextPreviewScroll)
         val tvFooterHint = view.findViewById<TextView>(R.id.tvFooterHint)
+        val btnHideBubble = view.findViewById<TextView>(R.id.btnHideBubble)
+
+        btnHideBubble.setOnClickListener {
+            dismissBubbleTemporarily()
+        }
 
         tvSubtitle.setOnClickListener {
             if (lastSnapshot != null) {

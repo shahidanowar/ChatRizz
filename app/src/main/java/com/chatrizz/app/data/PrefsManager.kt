@@ -55,6 +55,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_OVERLAY_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ENABLED, value).apply()
 
+    var bubbleDismissedUntilAppOpen: Boolean
+        get() = prefs.getBoolean(KEY_BUBBLE_DISMISSED, false)
+        set(value) = prefs.edit().putBoolean(KEY_BUBBLE_DISMISSED, value).apply()
+
     var bubbleX: Int
         get() = prefs.getInt(KEY_BUBBLE_X, -1)
         set(value) = prefs.edit().putInt(KEY_BUBBLE_X, value).apply()
@@ -79,6 +83,7 @@ class PrefsManager(context: Context) {
         private const val KEY_EMOJIS = "use_emojis"
         private const val KEY_AUTO_PASTE = "auto_paste"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
+        private const val KEY_BUBBLE_DISMISSED = "bubble_dismissed_until_app_open"
         private const val KEY_BUBBLE_X = "bubble_x"
         private const val KEY_BUBBLE_Y = "bubble_y"
 

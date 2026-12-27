@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.ArrayAdapter
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import com.chatrizz.app.R
@@ -45,6 +46,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (prefs.bubbleDismissedUntilAppOpen && prefs.overlayEnabled) {
+            prefs.bubbleDismissedUntilAppOpen = false
+            Toast.makeText(this, "Floating bubble restored", Toast.LENGTH_SHORT).show()
+        }
         ChatRizzAccessibilityService.setMainActivityVisible(true)
         updateServiceStatusUi()
         // Sync selected theme in case user switched it from the floating overlay
@@ -76,6 +81,9 @@ class MainActivity : AppCompatActivity() {
         binding.switchOverlay.isChecked = prefs.overlayEnabled
         binding.switchOverlay.setOnCheckedChangeListener { _, isChecked ->
             prefs.overlayEnabled = isChecked
+            if (isChecked) {
+                prefs.bubbleDismissedUntilAppOpen = false
+            }
             ChatRizzAccessibilityService.refreshOverlayVisibility()
         }
     }
